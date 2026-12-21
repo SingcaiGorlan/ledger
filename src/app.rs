@@ -171,8 +171,9 @@ impl App {
                 if has_yazi {
                     self.pending_yazi = Some(abs.clone());
                 } else {
+                    let win = abs.to_string_lossy().replace('/', "\\");
                     let _ = std::process::Command::new("explorer")
-                        .arg(format!("/select,{}", abs.display()))
+                        .arg(format!("/select,{}", win))
                         .spawn();
                     self.message = Some((format!("已在文件管理器打开 {}", a.path), false));
                 }
