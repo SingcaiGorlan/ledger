@@ -385,10 +385,14 @@ pub fn scan_and_register(dir: &str, ledger_path: &Path) -> io::Result<(usize, us
         let mut h = DefaultHasher::new();
         bytes.hash(&mut h);
         let sha = format!("{:012x}", h.finish());
+        // 存绝对路径：无论从哪个目录、用哪份台账打开都不会找不到文件
         let rel = f
-            .strip_prefix(&cwd)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_else(|_| f.to_string_lossy().to_string());
+            .canonicalize()
+            .unwrap_or_else(|_| f.clone())
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches("//?/")
+            .to_string();
         let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
         match l.assets.iter_mut().find(|a| a.path == rel) {
             Some(a) => {
