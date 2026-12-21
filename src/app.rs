@@ -330,14 +330,14 @@ impl App {
         }
 
         match k.code {
-            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('q') => self.request_quit(),
             KeyCode::Esc => {
                 if !self.search.is_empty() {
                     self.search.clear();
                 } else if !self.filter.is_empty() {
                     self.filter.clear();
                 } else {
-                    self.should_quit = true;
+                    self.request_quit();
                 }
             }
 
@@ -724,13 +724,7 @@ impl App {
         let arg = it.next().unwrap_or("").trim();
         match c {
             "w" => self.flush(),
-            "q" => {
-                if self.dirty {
-                    self.message = Some(("有未保存修改，用 :w 保存或 :q! 放弃".into(), true));
-                } else {
-                    self.should_quit = true;
-                }
-            }
+            "q" => self.request_quit(),
             "wq" | "x" => {
                 self.flush();
                 self.should_quit = true;
@@ -861,6 +855,15 @@ impl App {
     }
 
     // ---------------------------------------------------------- Menu
+
+    /// 退出前检查未保存（类 vim：:q 不放行，:q! 才强退）
+    fn request_quit(&mut self) {
+        if self.dirty {
+            self.message = Some(("有未保存修改：:w 保存  :wq 保存并退出  :q! 放弃".into(), true));
+        } else {
+            self.should_quit = true;
+        }
+    }
 
     fn on_menu(&mut self, k: KeyEvent, kind: MenuKind, sel: usize) {
         let n = match kind {

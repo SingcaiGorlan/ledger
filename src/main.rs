@@ -192,14 +192,11 @@ fn run_tui() -> io::Result<()> {
             }
         }
 
-        // 像 top 一样周期性自刷新：外部改了 ledger 也能看到
+        // 像 top 一样周期性重绘：只从磁盘重读，绝不自动写盘
         tick += 1;
-        if tick % 25 == 0 {
-            app.flush();
+        if tick % 25 == 0 && !app.dirty {
             let on_disk = Ledger::load(&app.path);
-            if serde_json::to_string(&on_disk).ok() != serde_json::to_string(&app.ledger).ok()
-                && !app.dirty
-            {
+            if serde_json::to_string(&on_disk).ok() != serde_json::to_string(&app.ledger).ok() {
                 app.ledger = on_disk;
             }
         }
@@ -209,7 +206,7 @@ fn run_tui() -> io::Result<()> {
         }
     }
 
-    app.flush();
+    // 退出时不保存：未保存的修改只在 :w 时落盘
     disable_raw_mode()?;
     execute!(io::stdout(), LeaveAlternateScreen, Show)?;
     terminal.show_cursor()?;
