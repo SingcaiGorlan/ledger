@@ -184,6 +184,8 @@ lazygit 风格，Gruvbox Dark（`src/ui/theme.rs`）：顶部标签条（激活�
 
 ## 产品定位（已确认）
 
+- demo（`game-ledger-demo`）只保留 ASCII 游戏资产；通用 8 分类只存在于产品代码里。
+
 - 目标：做成**通用游戏资产管理**的开源项目（不只服务于 ASCII 游戏）。
 - 资产分类保留通用的 8 大类：`美术 / 模型 / 音乐 / 字体 / 数据 / 代码 / 文本 / 其他`
   （`data.rs: guess_kind` + `ASSET_KINDS`），不要为了 ASCII 游戏收窄。
