@@ -179,9 +179,30 @@ impl App {
         // 资产页：Enter 用系统文件管理器打开（选中该文件）
         if self.tab == 1 {
             if let Some(a) = self.real_index().and_then(|i| self.ledger.assets.get(i)).cloned() {
-                let abs = std::env::current_dir()
-                    .map(|d| d.join(&a.path))
-                    .unwrap_or_else(|_| std::path::PathBuf::from(&a.path));
+                // 相对路径按「台账文件所在项目根目录」解析（.wf/..）
+                let root = self
+                    .path
+                    .parent()
+                    .and_then(|p| p.parent())
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+                let mut abs = if std::path::Path::new(&a.path).is_absolute() {
+                    std::path::PathBuf::from(&a.path)
+                } else {
+                    root.join(&a.path)
+                };
+                if !abs.exists() {
+                    if let Ok(d) = std::env::current_dir() {
+                        let alt = d.join(&a.path);
+                        if alt.exists() {
+                            abs = alt;
+                        }
+                    }
+                }
+                if !abs.exists() {
+                    self.message = Some((format!("文件不存在: {}", abs.display()), true));
+                    return;
+                }
                 // 优先 yazi（若在 PATH 里），否则用资源管理器
                 let has_yazi = std::env::var("PATH")
                     .map(|p| {
