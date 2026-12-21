@@ -192,3 +192,12 @@ lazygit 风格，Gruvbox Dark（`src/ui/theme.rs`）：顶部标签条（激活�
 - ASCII 游戏的资产（符号表 glyph map、实体表、术语表）只是这个通用体系下的一个小分支：
   符号映射表用 `.tsv` → 归「数据」，字符画/文档 → 归「文本」。
 - demo 项目：`C:\Users\Gorlan\game-ledger-demo`（含 `assets/glyph/dwarves.tsv` 等 8 个资产）。
+
+
+## Agent 集成（已做）
+
+- **Skill**：`~/.agents/skills/ledger/SKILL.md`（什么时候该用 ledger、子命令、数据模型、键位）
+- **Pi 扩展**：`~/.pi/agent/extensions/ledger.ts` → 注册原生工具
+  `ledger_overview / ledger_assets / ledger_reqs / ledger_tasks / ledger_handoff / ledger_scan`
+  + 命令 `/ledger-status`
+- 验证方式：`pi -p "用 ledger_handoff 取 R-001 的交接包"` → 能直接拿到 Markdown
