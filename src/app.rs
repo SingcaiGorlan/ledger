@@ -35,9 +35,9 @@ pub struct FormState {
 pub enum Mode {
     Normal,
     Form(FormState),
-    Insert { buf: String },
-    Command { buf: String },
-    Search { buf: String },
+    Insert { buf: String, pos: usize },
+    Command { buf: String, pos: usize },
+    Search { buf: String, pos: usize },
     Visual { anchor: usize, linewise: bool },
     Menu { kind: MenuKind, sel: usize },
 }
@@ -70,9 +70,29 @@ pub struct App {
     pub mode: Mode,
     pending_g: bool,
     pending_op: Option<char>,
+    pending_count: String,
+    last_change: Option<LastChange>,
+    pub search_dir: i32,
+    pub pending_editor: Option<PathBuf>,
+    history: Vec<String>,
+    history_pos: usize,
     yank: Option<String>,
     undo: Vec<String>,
     redo: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InputAction {
+    Continue,
+    Submit,
+    Cancel,
+}
+
+/// 用 `.` 重复的上一次修改
+#[derive(Clone, Debug)]
+enum LastChange {
+    Delete(usize),
+    Toggle,
 }
 
 impl App {
@@ -92,6 +112,12 @@ impl App {
             mode: Mode::Normal,
             pending_g: false,
             pending_op: None,
+            pending_count: String::new(),
+            last_change: None,
+            search_dir: 1,
+            pending_editor: None,
+            history: Vec::new(),
+            history_pos: 0,
             yank: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -103,6 +129,49 @@ impl App {
     }
 
     // ---------------------------------------------------------- 撤销
+
+    pub fn snapshot_public(&mut self) {
+        self.snapshot();
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    pub fn apply_external(&mut self, p: &std::path::Path) {
+        match std::fs::read_to_string(p) {
+            Ok(txt) => {
+                if crate::editor::apply_doc(self, &txt) {
+                    self.message = Some(("已从 Vim 回填".into(), false));
+                }
+            }
+            Err(e) => self.message = Some((format!("读取失败: {e}"), true)),
+        }
+        let _ = std::fs::remove_file(p);
+    }
+
+    /// E / Enter：用外接 Vim 编辑当前条目
+    pub fn open_external(&mut self) {
+        if self.tab == 0 || self.tab == 4 {
+            self.message = Some(("当前页不能外部编辑".into(), true));
+            return;
+        }
+        if crate::editor::find_vim().is_none() {
+            self.message = Some(("找不到 vim（可用 LEDGER_EDITOR 指定）".into(), true));
+            return;
+        }
+        let Some((name, doc)) = crate::editor::render_doc(self) else {
+            self.message = Some(("没有可编辑的项".into(), true));
+            return;
+        };
+        let dir = self.path.parent().unwrap_or(std::path::Path::new(".")).join("edit");
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join(name);
+        match std::fs::write(&p, doc) {
+            Ok(_) => self.pending_editor = Some(p),
+            Err(e) => self.message = Some((format!("写临时文件失败: {e}"), true)),
+        }
+    }
 
     fn snapshot(&mut self) {
         if let Ok(s) = serde_json::to_string(&self.ledger) {
@@ -281,9 +350,9 @@ impl App {
     pub fn on_key(&mut self, k: KeyEvent) {
         match self.mode.clone() {
             Mode::Form(f) => return self.on_form(k, f),
-            Mode::Insert { buf } => return self.on_insert(k, buf),
-            Mode::Command { buf } => return self.on_command(k, buf),
-            Mode::Search { buf } => return self.on_search(k, buf),
+            Mode::Insert { buf, pos } => return self.on_insert(k, buf, pos),
+            Mode::Command { buf, pos } => return self.on_command(k, buf, pos),
+            Mode::Search { buf, pos } => return self.on_search(k, buf, pos),
             Mode::Visual { anchor, linewise } => return self.on_visual(k, anchor, linewise),
             Mode::Menu { kind, sel } => return self.on_menu(k, kind, sel),
             Mode::Normal => {}
@@ -292,6 +361,7 @@ impl App {
     }
 
     fn on_normal(&mut self, k: KeyEvent) {
+        // Ctrl 组合
         if k.modifiers.contains(KeyModifiers::CONTROL) {
             match k.code {
                 KeyCode::Char('c') => self.should_quit = true,
@@ -300,23 +370,31 @@ impl App {
                 KeyCode::Char('f') => self.move_cursor(20),
                 KeyCode::Char('b') => self.move_cursor(-20),
                 KeyCode::Char('r') => self.redo(),
+                KeyCode::Char('o') => { /* 简化：无 jumplist */ }
                 _ => {}
             }
             return;
         }
 
-        // 待定操作符：dd / yy
-        if let Some(op) = self.pending_op.take() {
-            let same = matches!(k.code, KeyCode::Char(c) if c == op);
-            if same {
-                match op {
-                    'd' => self.delete_current(),
-                    'y' => self.yank_current(),
-                    _ => {}
-                }
-            } else {
-                self.message = Some((format!("操作符 {op} 已取消"), false));
+        // 数字前缀
+        if let KeyCode::Char(c @ '0'..='9') = k.code {
+            // `0` 在无计数时是「跳到首页签」
+            if c == '0' && self.pending_count.is_empty() && self.pending_op.is_none() {
+                self.set_tab(0);
+                return;
             }
+            if !(c == '0' && self.pending_count.is_empty()) {
+                self.pending_count.push(c);
+                return;
+            }
+        }
+        let count: usize = self.pending_count.parse().unwrap_or(0);
+        let cnt = if count == 0 { 1 } else { count };
+
+        // ---------- 操作符 + 动作 ----------
+        if let Some(op) = self.pending_op.take() {
+            self.pending_count.clear();
+            self.run_operator(op, k, cnt);
             return;
         }
 
@@ -325,47 +403,121 @@ impl App {
             self.pending_g = false;
             if k.code == KeyCode::Char('g') {
                 self.set_cursor(0);
+            }
+            self.pending_count.clear();
+            return;
+        }
+
+        // 操作符起始
+        match k.code {
+            KeyCode::Char('d') | KeyCode::Char('y') | KeyCode::Char('c') => {
+                self.pending_op = Some(match k.code {
+                    KeyCode::Char('d') => 'd',
+                    KeyCode::Char('y') => 'y',
+                    _ => 'c',
+                });
                 return;
             }
+            _ => {}
         }
 
         match k.code {
-            KeyCode::Char('q') => self.request_quit(),
-            KeyCode::Esc => {
-                if !self.search.is_empty() {
-                    self.search.clear();
-                } else if !self.filter.is_empty() {
-                    self.filter.clear();
-                } else {
-                    self.request_quit();
-                }
+            // 计数 + 移动
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.move_cursor(cnt as i32);
+                self.pending_count.clear();
             }
-
-            // 移动（vim 语义）
-            KeyCode::Char('j') | KeyCode::Down => self.move_cursor(1),
-            KeyCode::Char('k') | KeyCode::Up => self.move_cursor(-1),
-            KeyCode::Char('h') | KeyCode::Left => self.set_tab(self.tab + TABS.len() - 1),
-            KeyCode::Char('l') | KeyCode::Right => self.set_tab(self.tab + 1),
-            KeyCode::Char('0') | KeyCode::Home => self.set_tab(0),
-            KeyCode::Char('$') | KeyCode::End => self.set_tab(TABS.len() - 1),
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.move_cursor(-(cnt as i32));
+                self.pending_count.clear();
+            }
+            KeyCode::Char('w') => {
+                // word = 下一项（vim 的 w）
+                self.move_cursor(cnt as i32);
+                self.pending_count.clear();
+            }
+            KeyCode::Char('b') => {
+                self.move_cursor(-(cnt as i32));
+                self.pending_count.clear();
+            }
+            KeyCode::Char('h') | KeyCode::Left => {
+                self.set_tab(self.tab + TABS.len() - 1);
+                self.pending_count.clear();
+            }
+            KeyCode::Char('l') | KeyCode::Right => {
+                self.set_tab(self.tab + 1);
+                self.pending_count.clear();
+            }
+            KeyCode::Char('$') | KeyCode::End => {
+                self.set_tab(TABS.len() - 1);
+                self.pending_count.clear();
+            }
             KeyCode::Tab => self.set_tab(self.tab + 1),
             KeyCode::BackTab => self.set_tab(self.tab + TABS.len() - 1),
-            KeyCode::Char(c @ '1'..='5') => self.set_tab(c as usize - '1' as usize),
-            KeyCode::Char('g') => self.pending_g = true,
-            KeyCode::Char('G') => self.set_cursor(usize::MAX),
-            KeyCode::Char('H') => self.move_cursor(-10),
-            KeyCode::Char('M') => self.set_cursor(self.list_len() / 2),
-            KeyCode::Char('L') => self.set_cursor(usize::MAX),
+            KeyCode::Char(c @ '1'..='5') if count == 0 => {
+                self.set_tab(c as usize - '1' as usize);
+            }
+            KeyCode::Char('g') => {
+                self.pending_g = true;
+                return;
+            }
+            KeyCode::Char('G') => {
+                if count > 0 {
+                    self.set_cursor(count.saturating_sub(1));
+                } else {
+                    self.set_cursor(usize::MAX);
+                }
+                self.pending_count.clear();
+            }
+            KeyCode::Char('H') => {
+                self.move_cursor(-10 * cnt as i32);
+                self.pending_count.clear();
+            }
+            KeyCode::Char('M') => {
+                self.set_cursor(self.list_len() / 2);
+                self.pending_count.clear();
+            }
+            KeyCode::Char('L') => {
+                self.set_cursor(usize::MAX);
+                self.pending_count.clear();
+            }
 
-            // 操作符
-            KeyCode::Char('d') => self.pending_op = Some('d'),
-            KeyCode::Char('y') => self.pending_op = Some('y'),
+            // x = 删除当前行（vim: 删除字符）
+            KeyCode::Char('x') => {
+                self.delete_range(self.cur(), self.cur() + cnt - 1);
+                self.last_change = Some(LastChange::Delete(cnt));
+                self.pending_count.clear();
+            }
+            // 验收勾选（类 vim 插件里的 toggle）
+            KeyCode::Char(' ') => {
+                self.toggle_acceptance();
+                self.last_change = Some(LastChange::Toggle);
+                self.pending_count.clear();
+            }
             KeyCode::Char('u') => self.undo(),
-            KeyCode::Char('p') => self.paste(),
-            KeyCode::Char('x') => self.toggle_acceptance(),
-            KeyCode::Char('i') | KeyCode::Char('a') => self.open_form(),
-            KeyCode::Char('o') => self.new_item(true),
-            KeyCode::Char('O') => self.new_item(false),
+            KeyCode::Char('p') => self.paste(true),
+            KeyCode::Char('P') => self.paste(false),
+            KeyCode::Char('.') => self.repeat_change(),
+            KeyCode::Char('*') => self.search_under_cursor(),
+            KeyCode::Char('n') => self.search_next(self.search_dir),
+            KeyCode::Char('N') => self.search_next(-self.search_dir),
+
+            // 编辑
+            KeyCode::Char('i') | KeyCode::Char('a') => {
+                self.open_form();
+                self.pending_count.clear();
+            }
+            // 外接 Vim 编辑（yazi 的 Enter 语义）
+            KeyCode::Enter | KeyCode::Char('E') => {
+                self.open_external();
+                self.pending_count.clear();
+            }
+            KeyCode::Char('o') => { self.new_item(true); self.pending_count.clear(); }
+            KeyCode::Char('O') => { self.new_item(false); self.pending_count.clear(); }
+            KeyCode::Char('J') => { self.move_item(1); self.pending_count.clear(); }
+            KeyCode::Char('K') => { self.move_item(-1); self.pending_count.clear(); }
+
+            // 可视
             KeyCode::Char('v') | KeyCode::Char('V') => {
                 if self.list_len() == 0 {
                     self.message = Some(("当前页没有可选择的项".into(), true));
@@ -375,21 +527,140 @@ impl App {
                         linewise: k.code == KeyCode::Char('V'),
                     };
                 }
+                self.pending_count.clear();
             }
-
-            // 命令 / 搜索
-            KeyCode::Char(':') => self.mode = Mode::Command { buf: String::new() },
-            KeyCode::Char('/') => self.mode = Mode::Search { buf: String::new() },
-            KeyCode::Char('n') => self.search_next(1),
-            KeyCode::Char('N') => self.search_next(-1),
+            // 搜索 / 命令
+            KeyCode::Char('/') => {
+                self.search_dir = 1;
+                self.mode = Mode::Search { buf: String::new(), pos: 0 };
+            }
+            KeyCode::Char('?') => {
+                self.search_dir = -1;
+                self.mode = Mode::Search { buf: String::new(), pos: 0 };
+            }
+            KeyCode::Char(':') => self.mode = Mode::Command { buf: String::new(), pos: 0 },
 
             // 其他
             KeyCode::Char('~') | KeyCode::F(1) => {
                 self.mode = Mode::Menu { kind: MenuKind::Help, sel: 0 };
             }
             KeyCode::Char('R') | KeyCode::F(5) => self.reload(),
+            KeyCode::Char('q') => self.request_quit(),
+            KeyCode::Esc => {
+                if !self.search.is_empty() && self.search_dir != 1 {
+                    self.search_dir = 1;
+                } else if !self.search.is_empty() {
+                    self.search.clear();
+                } else if !self.filter.is_empty() {
+                    self.filter.clear();
+                } else {
+                    self.request_quit();
+                }
+                self.pending_count.clear();
+                self.pending_op = None;
+            }
+            KeyCode::Char(_) | _ => {
+                self.pending_count.clear();
+            }
+        }
+    }
+
+    /// 操作符 + 动作：dd / dj / dk / dG / dgg / dw / yy / cc ...
+    fn run_operator(&mut self, op: char, k: KeyEvent, cnt: usize) {
+        let cur = self.cur();
+        let n = self.list_len();
+        if n == 0 {
+            return;
+        }
+        let (lo, hi, is_line) = match k.code {
+            KeyCode::Char('d') | KeyCode::Char('y') | KeyCode::Char('c') => {
+                // d/x 在 vim 里是整行；这里 d 后跟 d 也是整行
+                if k.code == KeyCode::Char('c') && op != 'c' {
+                    return;
+                }
+                (cur, (cur + cnt - 1).min(n - 1), true)
+            }
+            KeyCode::Char('j') | KeyCode::Down => (cur, (cur + cnt).min(n - 1), true),
+            KeyCode::Char('k') | KeyCode::Up => (cur.saturating_sub(cnt), cur, true),
+            KeyCode::Char('w') => (cur, (cur + cnt - 1).min(n - 1), true),
+            KeyCode::Char('b') => (cur.saturating_sub(cnt - 1), cur, true),
+            KeyCode::Char('G') => (cur, n - 1, true),
+            KeyCode::Char('g') => {
+                // dgg：需要第二下 g
+                self.pending_g = true;
+                (cur, cur, true)
+            }
+            KeyCode::Char('$') => (cur, n - 1, true),
+            _ => (cur, cur, true),
+        };
+        let _ = is_line;
+        match op {
+            'd' => {
+                self.delete_range(lo, hi);
+                self.last_change = Some(LastChange::Delete(hi - lo + 1));
+            }
+            'y' => self.yank_range(lo, hi),
+            'c' => {
+                self.open_form();
+            }
             _ => {}
         }
+    }
+
+    fn repeat_change(&mut self) {
+        match self.last_change.clone() {
+            Some(LastChange::Delete(n)) => {
+                let cur = self.cur();
+                self.delete_range(cur, cur + n - 1);
+            }
+            Some(LastChange::Toggle) => self.toggle_acceptance(),
+            None => self.message = Some(("没有可重复的修改".into(), true)),
+        }
+    }
+
+    /// `*` 搜索当前项标题
+    fn search_under_cursor(&mut self) {
+        let Some((_, name)) = self.current_label() else { return };
+        self.search = name;
+        self.search_dir = 1;
+        if !self.jump_to_match(1) {
+            self.message = Some((format!("未找到「{}」", self.search), true));
+        }
+    }
+
+    /// J / K：把当前项下移 / 上移
+    fn move_item(&mut self, dir: i32) {
+        if self.tab == 0 || self.tab == 4 || self.list_len() == 0 {
+            self.message = Some(("当前页不能移动".into(), true));
+            return;
+        }
+        let Some(i) = self.real_index() else { return };
+        let j = i as i32 + dir;
+        if j < 0 {
+            return;
+        }
+        let j = j as usize;
+        self.snapshot();
+        match self.tab {
+            1 => {
+                if j < self.ledger.assets.len() {
+                    self.ledger.assets.swap(i, j);
+                }
+            }
+            2 | 4 => {
+                if j < self.ledger.requirements.len() {
+                    self.ledger.requirements.swap(i, j);
+                }
+            }
+            3 => {
+                if j < self.ledger.tasks.len() {
+                    self.ledger.tasks.swap(i, j);
+                }
+            }
+            _ => {}
+        }
+        self.dirty = true;
+        self.move_cursor(dir);
     }
 
     // ---------------------------------------------------------- Insert
@@ -639,22 +910,65 @@ impl App {
         self.mode = Mode::Form(f);
     }
 
-    fn on_insert(&mut self, k: KeyEvent, mut buf: String) {
+
+    /// 单行输入的通用编辑（返回新的 buf/pos）
+    fn edit_input(&mut self, k: KeyEvent, mut buf: String, mut pos: usize) -> (String, usize, InputAction) {
+        if k.modifiers.contains(KeyModifiers::CONTROL) {
+            match k.code {
+                KeyCode::Char('w') => {
+                    // 删掉前一个词
+                    let mut i = pos;
+                    while i > 0 && buf.as_bytes()[i - 1] == b' ' { i -= 1; }
+                    while i > 0 && buf.as_bytes()[i - 1] != b' ' { i -= 1; }
+                    buf.replace_range(i..pos, "");
+                    pos = i;
+                }
+                KeyCode::Char('u') => {
+                    buf.replace_range(0..pos, "");
+                    pos = 0;
+                }
+                KeyCode::Char('a') => pos = 0,
+                KeyCode::Char('e') => pos = buf.len(),
+                _ => {}
+            }
+            return (buf, pos, InputAction::Continue);
+        }
         match k.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Enter => {
+            KeyCode::Esc => return (buf, pos, InputAction::Cancel),
+            KeyCode::Enter => return (buf, pos, InputAction::Submit),
+            KeyCode::Backspace => {
+                if pos > 0 {
+                    buf.remove(pos - 1);
+                    pos -= 1;
+                }
+            }
+            KeyCode::Delete => {
+                if pos < buf.len() {
+                    buf.remove(pos);
+                }
+            }
+            KeyCode::Left => pos = pos.saturating_sub(1),
+            KeyCode::Right => pos = (pos + 1).min(buf.len()),
+            KeyCode::Home => pos = 0,
+            KeyCode::End => pos = buf.len(),
+            KeyCode::Char(c) => {
+                buf.insert(pos, c);
+                pos += c.len_utf8();
+            }
+            _ => {}
+        }
+        (buf, pos, InputAction::Continue)
+    }
+
+    fn on_insert(&mut self, k: KeyEvent, buf: String, pos: usize) {
+        let (buf, pos, act) = self.edit_input(k, buf, pos);
+        match act {
+            InputAction::Submit => {
                 self.mode = Mode::Normal;
                 self.apply_rename(buf);
             }
-            KeyCode::Backspace => {
-                buf.pop();
-                self.mode = Mode::Insert { buf };
-            }
-            KeyCode::Char(c) => {
-                buf.push(c);
-                self.mode = Mode::Insert { buf };
-            }
-            _ => {}
+            InputAction::Cancel => self.mode = Mode::Normal,
+            InputAction::Continue => self.mode = Mode::Insert { buf, pos },
         }
     }
 
@@ -690,23 +1004,43 @@ impl App {
 
     // ---------------------------------------------------------- Command
 
-    fn on_command(&mut self, k: KeyEvent, mut buf: String) {
-        match k.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Enter => {
+    fn on_command(&mut self, k: KeyEvent, buf: String, pos: usize) {
+        // 上下翻命令历史
+        if k.code == KeyCode::Up || k.code == KeyCode::Down {
+            self.cmd_history(k.code == KeyCode::Up);
+            return;
+        }
+        let (buf, pos, act) = self.edit_input(k, buf, pos);
+        match act {
+            InputAction::Submit => {
                 self.mode = Mode::Normal;
+                if !buf.trim().is_empty() {
+                    self.history.push(buf.clone());
+                    self.history_pos = self.history.len();
+                }
                 self.run_command(&buf);
             }
-            KeyCode::Backspace => {
-                buf.pop();
-                self.mode = Mode::Command { buf };
-            }
-            KeyCode::Char(c) => {
-                buf.push(c);
-                self.mode = Mode::Command { buf };
-            }
-            _ => {}
+            InputAction::Cancel => self.mode = Mode::Normal,
+            InputAction::Continue => self.mode = Mode::Command { buf, pos },
         }
+    }
+
+    fn cmd_history(&mut self, up: bool) {
+        if self.history.is_empty() {
+            return;
+        }
+        if up {
+            self.history_pos = self.history_pos.saturating_sub(1);
+        } else {
+            self.history_pos = (self.history_pos + 1).min(self.history.len());
+        }
+        let buf = if self.history_pos >= self.history.len() {
+            String::new()
+        } else {
+            self.history[self.history_pos].clone()
+        };
+        let pos = buf.len();
+        self.mode = Mode::Command { buf, pos };
     }
 
     fn run_command(&mut self, line: &str) {
@@ -778,29 +1112,26 @@ impl App {
 
     // ---------------------------------------------------------- Search
 
-    fn on_search(&mut self, k: KeyEvent, mut buf: String) {
-        match k.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Enter => {
+    fn on_search(&mut self, k: KeyEvent, buf: String, pos: usize) {
+        let (buf, pos, act) = self.edit_input(k, buf, pos);
+        match act {
+            InputAction::Submit => {
                 self.mode = Mode::Normal;
                 self.search = buf.clone();
                 if buf.is_empty() {
                     return;
                 }
-                // 从当前位置往后找第一个命中
-                if !self.jump_to_match(1) {
+                // incsearch 语义：边输边高亮；回车时跳到首个命中
+                if !self.jump_to_match(self.search_dir) {
                     self.message = Some((format!("未找到「{buf}」"), true));
                 }
             }
-            KeyCode::Backspace => {
-                buf.pop();
-                self.mode = Mode::Search { buf };
+            InputAction::Cancel => self.mode = Mode::Normal,
+            InputAction::Continue => {
+                // 边输边高亮当前输入
+                self.search = buf.clone();
+                self.mode = Mode::Search { buf, pos };
             }
-            KeyCode::Char(c) => {
-                buf.push(c);
-                self.mode = Mode::Search { buf };
-            }
-            _ => {}
         }
     }
 
@@ -846,7 +1177,7 @@ impl App {
                 self.yank_range(anchor, self.cur());
             }
             KeyCode::Char(':') => {
-                self.mode = Mode::Command { buf: String::new() };
+                self.mode = Mode::Command { buf: String::new(), pos: 0 };
             }
             _ => {
                 let _ = linewise;
@@ -972,7 +1303,7 @@ impl App {
         }
     }
 
-    fn paste(&mut self) {
+    fn paste(&mut self, after: bool) {
         let Some(y) = self.yank.clone() else {
             self.message = Some(("寄存器为空".into(), true));
             return;
@@ -985,7 +1316,11 @@ impl App {
             self.message = Some(("寄存器内容与当前页类型不一致".into(), true));
             return;
         }
-        let at = self.real_index().map(|i| i + 1).unwrap_or(0);
+        let at = if after {
+            self.real_index().map(|i| i + 1).unwrap_or(0)
+        } else {
+            self.real_index().unwrap_or(0)
+        };
         self.snapshot();
         match kind {
             1 => {

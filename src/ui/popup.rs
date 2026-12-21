@@ -1,6 +1,6 @@
 //! 弹层：模式输入行（INSERT / COMMAND / SEARCH）+ 菜单（状态选择 / 帮助）
 use crate::app::{App, Field, FormState, MenuKind, Mode};
-use crate::ui::{theme, truncate};
+use crate::ui::{dwidth, theme, truncate};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -10,9 +10,9 @@ use ratatui::Frame;
 pub fn render(f: &mut Frame, area: Rect, app: &App) {
     match &app.mode {
         Mode::Normal | Mode::Visual { .. } => {}
-        Mode::Insert { buf } => input_line(f, area, " INSERT ", theme::GREEN, buf, ""),
-        Mode::Command { buf } => input_line(f, area, "", theme::YELLOW, buf, ":"),
-        Mode::Search { buf } => input_line(f, area, "", theme::TEAL, buf, "/"),
+        Mode::Insert { buf, pos } => input_line(f, area, " INSERT ", theme::GREEN, buf, *pos, ""),
+        Mode::Command { buf, pos } => input_line(f, area, "", theme::YELLOW, buf, *pos, ":"),
+        Mode::Search { buf, pos } => input_line(f, area, "", theme::TEAL, buf, *pos, "/"),
         Mode::Menu { kind, sel } => menu(f, area, app, *kind, *sel),
         Mode::Form(st) => form(f, area, app, st),
     }
@@ -86,30 +86,66 @@ fn form(f: &mut Frame, area: Rect, app: &App, st: &FormState) {
     f.render_widget(Paragraph::new(lines).style(theme::base()), inner);
 
     if let Some(buf) = &st.editing {
-        input_line(f, area, " INSERT ", theme::GREEN, buf, "");
+        input_line(f, area, " INSERT ", theme::GREEN, buf, buf.len(), "");
     }
 }
 
-fn input_line(f: &mut Frame, area: Rect, badge: &str, color: ratatui::style::Color, buf: &str, prefix: &str) {
+fn input_line(
+    f: &mut Frame,
+    area: Rect,
+    badge: &str,
+    color: ratatui::style::Color,
+    buf: &str,
+    pos: usize,
+    prefix: &str,
+) {
     let y = area.bottom().saturating_sub(1);
     let rect = Rect::new(area.x, y, area.width, 1);
+
     let mut spans: Vec<Span> = Vec::new();
-    if !badge.is_empty() {
+    let lead = if !badge.is_empty() {
         spans.push(Span::styled(
             badge.to_string(),
             Style::default().fg(theme::BG).bg(color).add_modifier(Modifier::BOLD),
         ));
+        dwidth(badge)
     } else {
         spans.push(Span::styled(prefix.to_string(), Style::default().fg(theme::FG).bg(theme::BG)));
-    }
+        dwidth(prefix)
+    };
     if !prefix.is_empty() {
         spans.push(Span::styled(" ".to_string(), theme::base()));
     }
+
+    // 光标前后切分
+    let pos = pos.min(buf.len());
+    let before = &buf[..pos];
+    let ch = buf[pos..].chars().next();
+    let after = match ch {
+        Some(c) => &buf[pos + c.len_utf8()..],
+        None => "",
+    };
+    let cursor = match ch {
+        Some(c) => c.to_string(),
+        None => " ".to_string(),
+    };
+
+    // 太长时让窗口跟着光标（保住尾部）
+    let avail = (rect.width as usize).saturating_sub(lead + 2);
+    let mut shown_before = before.to_string();
+    while dwidth(&shown_before) > avail.saturating_sub(1) && !shown_before.is_empty() {
+        let mut it = shown_before.chars();
+        it.next();
+        shown_before = it.as_str().to_string();
+    }
+
+    spans.push(Span::styled(shown_before, Style::default().fg(theme::FG).bg(theme::BG)));
     spans.push(Span::styled(
-        buf.to_string(),
-        Style::default().fg(theme::FG).bg(theme::BG),
+        cursor,
+        Style::default().fg(theme::BG).bg(color).add_modifier(Modifier::BOLD),
     ));
-    spans.push(Span::styled("▏", Style::default().fg(color).bg(theme::BG)));
+    spans.push(Span::styled(after.to_string(), Style::default().fg(theme::FG).bg(theme::BG)));
+
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(Line::from(spans)).style(theme::base()), rect);
 }
@@ -172,20 +208,24 @@ fn current_state(app: &App) -> Option<String> {
 }
 
 const HELP: &str = "\
- 模态     NORMAL / FORM(i) / INSERT / VISUAL(v V) / COMMAND(:) / SEARCH(/)
- 移动     j k           gg  G          H  M  L
- 切页     h l  0 $      Tab  Shift-Tab  1-5
+ 模态     NORMAL / FORM(i) / INSERT / VISUAL(v V) / COMMAND(:) / SEARCH(/ ?)
+ 移动     j k          w b(下一项/上一项)      gg  G        H M L
+ 计数     3j  5G  2dd  3x  …（数字前缀）
+ 切页     h l  0 $    Tab  Shift-Tab  1-5
  翻页     Ctrl+d Ctrl+u Ctrl+f Ctrl+b
- 编辑     i 打开字段表单      o 下方新建   O 上方新建
+ 操作符   dd dj dk dG dgg dw db dx 删  ·  yy yj yk yG ygg 复制  ·  cc 编辑
+ 粘贴     p 后插   P 前插（自动分配新编号）
+ 重复     . 重复上一次修改         u 撤销   Ctrl+r 重做
+ 排序     J 下移   K 上移
+ 编辑     i 打开字段表单            o 下方新建   O 上方新建
+ 外接     Enter / E  用真 Vim 打开当前条目（:wq 保存回填）
  表单     j/k 选行  i/Enter 编辑  x 勾选  o 新增验收  dd 删验收  Esc 返回
- 删除     dd 删除当前行       V 选区 + d   (均可 u 撤销)
- 复制     yy 复制             p 粘贴（新编号）
- 撤销     u      重做 Ctrl+r
- 验收     x 勾选 / 取消验收标准（需求页）
- 状态     :state        弹出状态选择器（可任意回退）
- 搜索     /pattern      n 下一个   N 上一个   :noh 清除
- 过滤     :filter 词      :filter 清除
- 命令     :w  :q  :wq  :q!  :e  :scan  :handoff  :help
- 命令行里输入数字可直接跳到第 N 行
- ~/F1    本帮助        q 退出
+ 验收     Space 勾选 / 取消（需求页）
+ 搜索     / 向前  ? 向后   n N 下一个/上一个   * 搜当前项   :noh 清除
+ 过滤     :filter 词            :filter 清除
+ 状态     :state               弹出状态选择器（可任意回退）
+ 命令     :w  :q  :wq  :q!  :e  :scan  :handoff  :help  :noh
+ 命令行   ↑ ↓ 翻历史   Ctrl+w 删词  Ctrl+u 清空  ← → Home End 移动
+ 插入     ← → Home End 移动   Ctrl+w 删词   Ctrl+u 清空   Enter 确认 Esc 取消
+ ~/F1    本帮助        q 退出（有未保存修改会拒绝）
 ";

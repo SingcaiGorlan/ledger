@@ -85,8 +85,8 @@ pub fn render(f: &mut Frame, status: Rect, hints: Rect, app: &App) {
     // ---- 提示行 ----
     let hints_text = match app.tab {
         0 => " j/k 移动   h/l 切页   : 命令   ~ 帮助   q 退出",
-        1 | 3 => " i 编辑   o 新建   dd 删除   yy 复制 p 粘贴   u 撤销   / 搜索   : 命令   ~ 帮助",
-        2 => " i 编辑表单（三栏+验收）   o 新建   dd 删除   x 勾选   :state 状态   : 命令   ~ 帮助",
+        1 | 3 => " i 编辑   o 新建   dd 删除   yy/p 复制粘贴   u 撤销   . 重复   / 搜索   : 命令   ~ 帮助",
+        2 => " i 表单编辑   Enter/E 真 Vim 编辑   o 新建   dd 删除   Space 勾选   :state 状态   ~ 帮助",
         _ => " j/k 选择需求   :handoff 导出   h/l 切页   ~ 帮助   q 退出",
     };
     f.render_widget(

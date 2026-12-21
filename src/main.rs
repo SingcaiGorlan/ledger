@@ -2,6 +2,7 @@
 //! 全屏 TUI（风格参考 yazi / top）+ 命令行子命令
 mod app;
 mod data;
+mod editor;
 mod handoff;
 mod ui;
 
@@ -107,6 +108,16 @@ fn cli_dump(args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+/// vim 的 runtime 目录（语法/配色）
+fn editor_runtime() -> Option<PathBuf> {
+    let p = home_dir().join(".vimruntime");
+    if p.exists() {
+        Some(p)
+    } else {
+        None
+    }
+}
+
 fn print_help() {
     println!(
         r#"ledger — 工坊台账 · 游戏开发台账（全局命令）
@@ -199,6 +210,23 @@ fn run_tui() -> io::Result<()> {
             if serde_json::to_string(&on_disk).ok() != serde_json::to_string(&app.ledger).ok() {
                 app.ledger = on_disk;
             }
+        }
+
+        // 外接 Vim：暂停 TUI → 跑 vim → 恢复 → 回填
+        if let Some(path) = app.pending_editor.take() {
+            let vim = editor::find_vim().unwrap_or_else(|| PathBuf::from("vim"));
+            disable_raw_mode()?;
+            execute!(io::stdout(), LeaveAlternateScreen, Show)?;
+            let mut cmd = std::process::Command::new(&vim);
+            cmd.arg(&path);
+            if let Some(rt) = editor_runtime() {
+                cmd.env("VIMRUNTIME", rt);
+            }
+            let _ = cmd.status();
+            enable_raw_mode()?;
+            execute!(io::stdout(), EnterAlternateScreen, Hide)?;
+            terminal.clear()?;
+            app.apply_external(&path);
         }
 
         if app.should_quit {

@@ -156,3 +156,16 @@ src/
 - [ ] 把 `ledger` 接进 Pi：写 `SKILL.md`，让 agent 能直接调 `ledger handoff <id>`
 - [ ] 再考虑 Pi 扩展 `registerTool` 原生工具
 - [ ] 游戏本体（矮人要塞式 MVP）还没开工，工具是它的副产品
+
+
+## Vim 集成（真 Vim）
+
+- 源码：`curl` 从 gitee 镜像 `https://gitee.com/mirrors/vim/repository/archive/master.tar.gz` 下载
+  （github.com 在本机直连不通，仅 git over HTTPS 可用）。
+- 构建：msys2 的 `gcc`（mingw64）+ `make`（`pacman -Sy make`），
+  `cd src && make -f Make_ming.mak GUI=no FEATURES=huge` → `vim.exe`（Vim 9.2, 4.4MB）。
+- 安装：`vim.exe` → `~/.cargo/bin/vim.exe`；runtime → `~/.vimruntime`（代码里会把它设成 `VIMRUNTIME`）。
+- 用法：`ledger` 里按 `Enter`/`E` → TUI 暂停 → vim 打开临时 Markdown（`.wf/edit/<ID>.md`）
+  → `:wq` 后解析回填（标题 / 做什么 / 边界 / 验收勾选 / 任务字段）。
+- 可用 `LEDGER_EDITOR` 环境变量指定别的编辑器。
+- 源码目录：`C:\Users\Gorlan\vimbuild\vim-master`（20MB 下载 + 构建产物，可删）
