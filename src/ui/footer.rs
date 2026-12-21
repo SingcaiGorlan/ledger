@@ -33,6 +33,7 @@ pub fn render(f: &mut Frame, status: Rect, hints: Rect, app: &App) {
     let (msg, style) = match &app.message {
         Some((m, true)) => (m.clone(), bar.fg(theme::RED)),
         Some((m, false)) => (m.clone(), bar.fg(theme::GREEN)),
+        None if app.loading => ("加载中…".to_string(), bar.fg(theme::YELLOW)),
         None => {
             let l = &app.ledger;
             (

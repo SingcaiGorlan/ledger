@@ -74,6 +74,8 @@ pub struct App {
     last_change: Option<LastChange>,
     pub search_dir: i32,
     pub editor: Option<crate::editor::Editor>,
+    pub loading: bool,
+    pub loader: Option<std::sync::mpsc::Receiver<Ledger>>,
     pub pending_yazi: Option<std::path::PathBuf>,
     history: Vec<String>,
     history_pos: usize,
@@ -99,7 +101,14 @@ enum LastChange {
 impl App {
     pub fn new() -> Self {
         let path = find_ledger_path();
-        let ledger = Ledger::load(&path);
+        // 启动先出界面，台账在后台线程里读
+        let (tx, rx) = std::sync::mpsc::channel();
+        let p2 = path.clone();
+        std::thread::spawn(move || {
+            let l = Ledger::load(&p2);
+            let _ = tx.send(l);
+        });
+        let ledger = Ledger::default();
         App {
             ledger,
             path,
@@ -118,11 +127,24 @@ impl App {
             search_dir: 1,
             editor: None,
             pending_yazi: None,
+            loading: true,
+            loader: Some(rx),
             history: Vec::new(),
             history_pos: 0,
             yank: None,
             undo: Vec::new(),
             redo: Vec::new(),
+        }
+    }
+
+    /// 主循环每帧调用：后台加载好了就接上
+    pub fn poll_loader(&mut self) {
+        if let Some(rx) = &self.loader {
+            if let Ok(l) = rx.try_recv() {
+                self.ledger = l;
+                self.loading = false;
+                self.loader = None;
+            }
         }
     }
 

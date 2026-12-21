@@ -193,6 +193,7 @@ fn run_tui() -> io::Result<()> {
 
     let mut tick: u32 = 0;
     loop {
+        app.poll_loader();
         terminal.draw(|f| ui::draw(f, &app))?;
 
         if event::poll(Duration::from_millis(120))? {
