@@ -74,6 +74,7 @@ pub struct App {
     last_change: Option<LastChange>,
     pub search_dir: i32,
     pub editor: Option<crate::editor::Editor>,
+    pub pending_yazi: Option<std::path::PathBuf>,
     history: Vec<String>,
     history_pos: usize,
     yank: Option<String>,
@@ -116,6 +117,7 @@ impl App {
             last_change: None,
             search_dir: 1,
             editor: None,
+            pending_yazi: None,
             history: Vec::new(),
             history_pos: 0,
             yank: None,
@@ -152,6 +154,31 @@ impl App {
 
     /// Enter / E：打开内嵌 Vim 编辑器（进程内）
     pub fn open_external(&mut self) {
+        // 资产页：Enter 用系统文件管理器打开（选中该文件）
+        if self.tab == 1 {
+            if let Some(a) = self.real_index().and_then(|i| self.ledger.assets.get(i)).cloned() {
+                let abs = std::env::current_dir()
+                    .map(|d| d.join(&a.path))
+                    .unwrap_or_else(|_| std::path::PathBuf::from(&a.path));
+                // 优先 yazi（若在 PATH 里），否则用资源管理器
+                let has_yazi = std::env::var("PATH")
+                    .map(|p| {
+                        std::env::split_paths(&p).any(|d| {
+                            d.join("yazi.exe").exists() || d.join("yazi").exists()
+                        })
+                    })
+                    .unwrap_or(false);
+                if has_yazi {
+                    self.pending_yazi = Some(abs.clone());
+                } else {
+                    let _ = std::process::Command::new("explorer")
+                        .arg(format!("/select,{}", abs.display()))
+                        .spawn();
+                    self.message = Some((format!("已在文件管理器打开 {}", a.path), false));
+                }
+            }
+            return;
+        }
         if self.tab == 0 || self.tab == 4 {
             self.message = Some(("当前页不能编辑".into(), true));
             return;

@@ -212,6 +212,16 @@ fn run_tui() -> io::Result<()> {
             }
         }
 
+        if let Some(p) = app.pending_yazi.take() {
+            disable_raw_mode()?;
+            execute!(io::stdout(), LeaveAlternateScreen, Show)?;
+            let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+            let _ = std::process::Command::new("yazi").arg(&dir).status();
+            enable_raw_mode()?;
+            execute!(io::stdout(), EnterAlternateScreen, Hide)?;
+            terminal.clear()?;
+        }
+
         if app.should_quit {
             break;
         }

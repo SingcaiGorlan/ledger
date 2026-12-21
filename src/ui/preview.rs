@@ -23,7 +23,10 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let lines = build(app, w);
+    let lines = match try_image(app, w, h) {
+        Some(v) => v,
+        None => build(app, w),
+    };
     let mut out: Vec<Line> = lines.into_iter().take(h).collect();
     if out.len() == h && out.len() < build(app, w).len() {
         // 内容超出：末尾提示，不提供滚动
@@ -59,6 +62,26 @@ fn hdr(s: String) -> Line<'static> {
 
 fn dim(s: String) -> Line<'static> {
     Line::from(Span::styled(s, theme::dim()))
+}
+
+/// 资产是图片时，直接渲染出画面
+fn try_image(app: &App, w: usize, h: usize) -> Option<Vec<Line<'static>>> {
+    if app.tab != 1 {
+        return None;
+    }
+    let a = app.real_index().and_then(|i| app.ledger.assets.get(i))?;
+    if !crate::ui::image::is_image(&a.path) {
+        return None;
+    }
+    let mut v: Vec<Line<'static>> = Vec::new();
+    v.push(Line::from(vec![
+        Span::styled(format!(" {} ", a.id), theme::accent()),
+        Span::styled(a.name.clone(), Style::default().fg(theme::FG)),
+        Span::styled(format!("  {}", a.kind), Style::default().fg(theme::AQUA)),
+    ]));
+    let img = crate::ui::image::render(&a.path, w, h.saturating_sub(1))?;
+    v.extend(img);
+    Some(v)
 }
 
 fn build(app: &App, w: usize) -> Vec<Line<'static>> {

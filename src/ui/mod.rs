@@ -2,6 +2,7 @@
 pub mod body;
 pub mod footer;
 pub mod header;
+pub mod image;
 pub mod list;
 pub mod popup;
 pub mod preview;
