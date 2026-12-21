@@ -180,3 +180,13 @@ lazygit 风格，Gruvbox Dark（`src/ui/theme.rs`）：顶部标签条（激活�
   → `:wq` 后解析回填（标题 / 做什么 / 边界 / 验收勾选 / 任务字段）。
 - 可用 `LEDGER_EDITOR` 环境变量指定别的编辑器。
 - 源码目录：`C:\Users\Gorlan\vimbuild\vim-master`（20MB 下载 + 构建产物，可删）
+
+
+## 产品定位（已确认）
+
+- 目标：做成**通用游戏资产管理**的开源项目（不只服务于 ASCII 游戏）。
+- 资产分类保留通用的 8 大类：`美术 / 模型 / 音乐 / 字体 / 数据 / 代码 / 文本 / 其他`
+  （`data.rs: guess_kind` + `ASSET_KINDS`），不要为了 ASCII 游戏收窄。
+- ASCII 游戏的资产（符号表 glyph map、实体表、术语表）只是这个通用体系下的一个小分支：
+  符号映射表用 `.tsv` → 归「数据」，字符画/文档 → 归「文本」。
+- demo 项目：`C:\Users\Gorlan\game-ledger-demo`（含 `assets/glyph/dwarves.tsv` 等 8 个资产）。
