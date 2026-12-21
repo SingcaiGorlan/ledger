@@ -251,6 +251,10 @@ fn cli_overview() -> io::Result<()> {
         l.tasks.len(),
         l.reviews.len()
     );
+    let kc: Vec<String> = l.kind_counts().iter().map(|(k, n)| format!("{k} {n}")).collect();
+    if !kc.is_empty() {
+        println!("  资产分类: {}\n", kc.join(" · "));
+    }
     let w = l.warnings();
     if w.is_empty() {
         println!("  ✓ 没有待办提醒");
@@ -346,6 +350,10 @@ fn cli_scan(dir: &str) -> io::Result<()> {
         added,
         updated
     );
+    let kc: Vec<String> = l.kind_counts().iter().map(|(k, n)| format!("{k} {n}")).collect();
+    if !kc.is_empty() {
+        println!(" 分类统计: {}", kc.join(" · "));
+    }
     io::stdout().flush().ok();
     Ok(())
 }
@@ -422,11 +430,5 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 }
 
 fn guess_type(p: &Path) -> &'static str {
-    match p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase().as_str() {
-        "json" | "csv" | "tsv" | "yaml" | "yml" | "toml" | "ini" => "数据",
-        "py" | "ts" | "js" | "cs" | "rs" | "go" | "lua" => "代码",
-        "png" | "jpg" | "jpeg" | "bmp" | "wav" | "ogg" | "mp3" | "ttf" => "资源",
-        "md" | "txt" | "rst" => "文本",
-        _ => "其他",
-    }
+    data::guess_kind(p)
 }

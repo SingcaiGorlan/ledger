@@ -1104,6 +1104,22 @@ impl App {
             }
             "handoff" => self.set_tab(4),
             "help" => self.mode = Mode::Menu { kind: MenuKind::Help, sel: 0 },
+            "cat" | "kinds" => {
+                if arg.is_empty() {
+                    let kc: Vec<String> = self
+                        .ledger
+                        .kind_counts()
+                        .iter()
+                        .map(|(k, n)| format!("{k} {n}"))
+                        .collect();
+                    self.message = Some((format!("分类: {}", kc.join(" · ")), false));
+                } else {
+                    self.tab = 1;
+                    self.filter = arg.to_string();
+                    self.set_cursor(0);
+                    self.message = Some((format!("按分类过滤「{arg}」"), false));
+                }
+            }
             "filter" => {
                 self.filter = arg.to_string();
                 self.set_cursor(0);

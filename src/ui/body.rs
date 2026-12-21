@@ -87,6 +87,21 @@ fn overview(f: &mut Frame, area: Rect, app: &App) {
         ),
     ]));
 
+    // 资产分类
+    let kc = l.kind_counts();
+    if !kc.is_empty() {
+        lines.push(Line::from(""));
+        let mut spans: Vec<Span> = vec![Span::styled(" 分类 ", theme::dim())];
+        for (k, n) in kc {
+            spans.push(Span::styled(
+                format!("{k} {n}"),
+                Style::default().fg(theme::AQUA),
+            ));
+            spans.push(Span::styled("  ", theme::dim()));
+        }
+        lines.push(Line::from(spans));
+    }
+
     lines.push(Line::from(""));
 
     // 待办提醒

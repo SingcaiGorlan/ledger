@@ -259,3 +259,44 @@ pub fn find_ledger_path() -> PathBuf {
     }
     global_path()
 }
+
+/// 资产大类（游戏资产分类）
+pub const ASSET_KINDS: [&str; 8] = ["美术", "模型", "音乐", "字体", "数据", "代码", "文本", "其他"];
+
+/// 按扩展名判断资产类别
+pub fn guess_kind(p: &Path) -> &'static str {
+    match p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" | "svg" | "psd" | "ase" | "aseprite"
+        | "tga" | "ico" => "美术",
+        "fbx" | "obj" | "glb" | "gltf" | "blend" | "dae" | "3ds" => "模型",
+        "wav" | "ogg" | "mp3" | "flac" | "mid" | "aiff" | "opus" => "音乐",
+        "ttf" | "otf" | "ttc" | "woff" | "woff2" => "字体",
+        "json" | "csv" | "tsv" | "yaml" | "yml" | "toml" | "ini" | "xlsx" => "数据",
+        "py" | "ts" | "js" | "cs" | "rs" | "go" | "lua" | "c" | "cpp" | "h" => "代码",
+        "md" | "txt" | "rst" => "文本",
+        _ => "其他",
+    }
+}
+
+impl Ledger {
+    /// 各类别资产数量（按 ASSET_KINDS 顺序，未出现的略过）
+    pub fn kind_counts(&self) -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        for k in ASSET_KINDS {
+            let n = self.assets.iter().filter(|a| a.kind == k).count();
+            if n > 0 {
+                out.push((k.to_string(), n));
+            }
+        }
+        // 未知类别兜底
+        for a in &self.assets {
+            if !ASSET_KINDS.contains(&a.kind.as_str()) {
+                match out.iter_mut().find(|(k, _)| k == &a.kind) {
+                    Some((_, n)) => *n += 1,
+                    None => out.push((a.kind.clone(), 1)),
+                }
+            }
+        }
+        out
+    }
+}
