@@ -74,6 +74,14 @@ fn cli_dump(args: &[String]) -> io::Result<()> {
     let keys: String = args.get(4).cloned().unwrap_or_default();
 
     let mut app = App::new();
+    // 等后台加载完成（dump 不跑主循环）
+    for _ in 0..200 {
+        app.poll_loader();
+        if !app.loading {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     app.set_tab(tab.clamp(1, 5) - 1);
     app.set_cursor(cur);
     for ch in keys.chars() {
