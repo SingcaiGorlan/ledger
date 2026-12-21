@@ -1,0 +1,5 @@
+/target/
+/.wf/
+*.exe
+*.pdb
+.DS_Store
