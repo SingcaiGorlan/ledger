@@ -12,7 +12,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
         Mode::Normal | Mode::Visual { .. } => {}
         Mode::Insert { buf, pos } => input_line(f, area, " INSERT ", theme::GREEN, buf, *pos, ""),
         Mode::Command { buf, pos } => input_line(f, area, "", theme::YELLOW, buf, *pos, ":"),
-        Mode::Search { buf, pos } => input_line(f, area, "", theme::TEAL, buf, *pos, "/"),
+        Mode::Search { buf, pos } => input_line(f, area, "", theme::AQUA, buf, *pos, "/"),
         Mode::Menu { kind, sel } => menu(f, area, app, *kind, *sel),
         Mode::Form(st) => form(f, area, app, st),
     }
@@ -78,8 +78,8 @@ fn form(f: &mut Frame, area: Rect, app: &App, st: &FormState) {
     f.render_widget(Clear, rect);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(theme::MAUVE).bg(theme::BG))
-        .title(Span::styled(title, Style::default().fg(theme::MAUVE).bg(theme::BG)))
+        .border_style(Style::default().fg(theme::PURPLE).bg(theme::BG))
+        .title(Span::styled(title, Style::default().fg(theme::PURPLE).bg(theme::BG)))
         .style(theme::base());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
@@ -189,8 +189,8 @@ fn menu(f: &mut Frame, area: Rect, app: &App, kind: MenuKind, sel: usize) {
     f.render_widget(Clear, rect);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(theme::MAUVE).bg(theme::BG))
-        .title(Span::styled(title, Style::default().fg(theme::MAUVE).bg(theme::BG)))
+        .border_style(Style::default().fg(theme::PURPLE).bg(theme::BG))
+        .title(Span::styled(title, Style::default().fg(theme::PURPLE).bg(theme::BG)))
         .style(theme::base());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
@@ -208,24 +208,31 @@ fn current_state(app: &App) -> Option<String> {
 }
 
 const HELP: &str = "\
- 模态     NORMAL / FORM(i) / INSERT / VISUAL(v V) / COMMAND(:) / SEARCH(/ ?)
- 移动     j k          w b(下一项/上一项)      gg  G        H M L
- 计数     3j  5G  2dd  3x  …（数字前缀）
- 切页     h l  0 $    Tab  Shift-Tab  1-5
- 翻页     Ctrl+d Ctrl+u Ctrl+f Ctrl+b
- 操作符   dd dj dk dG dgg dw db dx 删  ·  yy yj yk yG ygg 复制  ·  cc 编辑
- 粘贴     p 后插   P 前插（自动分配新编号）
- 重复     . 重复上一次修改         u 撤销   Ctrl+r 重做
+ ══ 列表页（Normal 模式）═══════════════════════════════════════
+ 移动     j k ↓ ↑      w b(下一项/上一项)    gg G   H M L   Ctrl+d/u/f/b
+ 计数     3j  5G  2dd  3y  …（数字前缀）      跳行 :<数字>
+ 切页     h l  Tab  Shift-Tab  1-5  0 $
+ 操作符   d / y / c + 动作:  dd dj dk dG dgg dw db
+ 删除     x（整行，可计数）     复制 yy     粘贴 p 后 / P 前（新编号）
+ 撤销     u 撤销   Ctrl+r 重做    重复 . 重复上次修改
  排序     J 下移   K 上移
- 编辑     i 打开字段表单            o 下方新建   O 上方新建
- 外接     Enter / E  用真 Vim 打开当前条目（:wq 保存回填）
- 表单     j/k 选行  i/Enter 编辑  x 勾选  o 新增验收  dd 删验收  Esc 返回
- 验收     Space 勾选 / 取消（需求页）
- 搜索     / 向前  ? 向后   n N 下一个/上一个   * 搜当前项   :noh 清除
- 过滤     :filter 词            :filter 清除
- 状态     :state               弹出状态选择器（可任意回退）
- 命令     :w  :q  :wq  :q!  :e  :scan  :handoff  :help  :noh
- 命令行   ↑ ↓ 翻历史   Ctrl+w 删词  Ctrl+u 清空  ← → Home End 移动
- 插入     ← → Home End 移动   Ctrl+w 删词   Ctrl+u 清空   Enter 确认 Esc 取消
- ~/F1    本帮助        q 退出（有未保存修改会拒绝）
+ 编辑     i / a 打开字段表单     o 下方新建   O 上方新建
+ 验收     Space 勾选 / 取消（需求页）    状态 :state 选择器
+ 搜索     / 向前   ? 向后   n / N   * 搜当前项   :noh 清除高亮
+ 过滤     :filter 词   （空则清除）
+ 命令     :w 保存  :q 退出  :wq  :q!  :e 重载  :scan  :handoff  :help
+ 命令行   ↑↓ 历史  ←→ Home End  Ctrl+w 删词  Ctrl+u 清空
+ 其它     ~ / F1 帮助   R / F5 重载   q 退出（脏状态拒绝）
+
+ ══ 内嵌 Vim 编辑器（Enter / E 打开，进程内运行）═══════════════
+ 移动     h j k l   w b e   0 ^ $   gg G   计数 3j 5G
+ 进入     i a A I   插入       o O 新行
+ 删除     x  X  dd  dw  d$  D   可视 v + d/y    复制 yy 粘贴 p P
+ 撤销     u   重做 Ctrl+r
+ 搜索     /pattern  ?pattern   n N
+ 命令     :w 保存回填   :q 退出   :wq  :q!   :u  :<数字> 跳行
+ 退出     Esc 回 Normal
+
+ ══ 字段表单（i 打开）══════════════════════════════════════════
+ j/k 选行   i / Enter 编辑   x 勾选验收   o 新增验收   dd 删验收   Esc 返回
 ";

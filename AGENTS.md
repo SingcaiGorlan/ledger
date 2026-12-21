@@ -158,7 +158,18 @@ src/
 - [ ] 游戏本体（矮人要塞式 MVP）还没开工，工具是它的副产品
 
 
-## Vim 集成（真 Vim）
+## 内嵌 Vim 编辑器
+
+- 不调用外部进程：编辑器在 ledger 进程内运行（`src/editor.rs` + `src/ui/vimview.rs`）。
+- `Enter`/`E` 打开当前条目的 Markdown 文档，编辑器内 `:w` 保存并回填到台账，`:q` 关闭。
+- 编辑器键位见 `~` 帮助弹层（h/j/k/l、w/b/e、0/^/$、gg/G、i/a/A/I、o/O、x/X/dd/dw/d$、yy/p/P、u/Ctrl+r、v 可视、/ ? n N、:w :q :wq :q!）。
+
+## 外观
+
+lazygit 风格，Gruvbox Dark（`src/ui/theme.rs`）：顶部标签条（激活项绿色实心）、左右面板圆角框、
+选中行整行反白、底部状态条（模式徽标 + 消息 + 位置）与暗色键位提示。
+
+## （历史）外接 Vim
 
 - 源码：`curl` 从 gitee 镜像 `https://gitee.com/mirrors/vim/repository/archive/master.tar.gz` 下载
   （github.com 在本机直连不通，仅 git over HTTPS 可用）。

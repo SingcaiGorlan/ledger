@@ -73,7 +73,7 @@ pub struct App {
     pending_count: String,
     last_change: Option<LastChange>,
     pub search_dir: i32,
-    pub pending_editor: Option<PathBuf>,
+    pub editor: Option<crate::editor::Editor>,
     history: Vec<String>,
     history_pos: usize,
     yank: Option<String>,
@@ -115,7 +115,7 @@ impl App {
             pending_count: String::new(),
             last_change: None,
             search_dir: 1,
-            pending_editor: None,
+            editor: None,
             history: Vec::new(),
             history_pos: 0,
             yank: None,
@@ -150,26 +150,29 @@ impl App {
         let _ = std::fs::remove_file(p);
     }
 
-    /// E / Enter：用外接 Vim 编辑当前条目
+    /// Enter / E：打开内嵌 Vim 编辑器（进程内）
     pub fn open_external(&mut self) {
         if self.tab == 0 || self.tab == 4 {
-            self.message = Some(("当前页不能外部编辑".into(), true));
-            return;
-        }
-        if crate::editor::find_vim().is_none() {
-            self.message = Some(("找不到 vim（可用 LEDGER_EDITOR 指定）".into(), true));
+            self.message = Some(("当前页不能编辑".into(), true));
             return;
         }
         let Some((name, doc)) = crate::editor::render_doc(self) else {
             self.message = Some(("没有可编辑的项".into(), true));
             return;
         };
-        let dir = self.path.parent().unwrap_or(std::path::Path::new(".")).join("edit");
-        let _ = std::fs::create_dir_all(&dir);
-        let p = dir.join(name);
-        match std::fs::write(&p, doc) {
-            Ok(_) => self.pending_editor = Some(p),
-            Err(e) => self.message = Some((format!("写临时文件失败: {e}"), true)),
+        let title = format!("{} · {}", name.trim_end_matches(".md"), self.current_label().map(|(_, n)| n).unwrap_or_default());
+        self.editor = Some(crate::editor::Editor::new(title, &doc));
+    }
+
+    /// 关闭内嵌编辑器并回填
+    pub fn close_editor(&mut self) {
+        if let Some(ed) = self.editor.take() {
+            if ed.dirty {
+                let txt = ed.text();
+                if crate::editor::apply_doc(self, &txt) {
+                    self.message = Some(("已从编辑器回填（:w 生效）".into(), false));
+                }
+            }
         }
     }
 
@@ -348,6 +351,14 @@ impl App {
     // ---------------------------------------------------------- 按键入口
 
     pub fn on_key(&mut self, k: KeyEvent) {
+        // 内嵌编辑器优先接管按键
+        if let Some(ed) = self.editor.as_mut() {
+            ed.handle(k);
+            if ed.quit {
+                self.close_editor();
+            }
+            return;
+        }
         match self.mode.clone() {
             Mode::Form(f) => return self.on_form(k, f),
             Mode::Insert { buf, pos } => return self.on_insert(k, buf, pos),

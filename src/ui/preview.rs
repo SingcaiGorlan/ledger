@@ -12,7 +12,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(theme::border())
-        .title(Span::styled(" 预览 ", Style::default().fg(theme::MAUVE)))
+        .title(Span::styled(" 预览 ", Style::default().fg(theme::PURPLE)))
         .style(theme::base());
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -84,7 +84,7 @@ fn build(app: &App, w: usize) -> Vec<Line<'static>> {
                 v.push(kv(
                     "标签",
                     a.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "),
-                    Style::default().fg(theme::TEAL),
+                    Style::default().fg(theme::AQUA),
                 ));
             }
 
@@ -301,7 +301,7 @@ fn build(app: &App, w: usize) -> Vec<Line<'static>> {
                         v.push(Line::from(Span::styled(
                             truncate(ln, w),
                             if ln.starts_with('#') {
-                                Style::default().fg(theme::MAUVE).bg(theme::BG)
+                                Style::default().fg(theme::PURPLE).bg(theme::BG)
                             } else if ln.starts_with("---") {
                                 theme::dim()
                             } else {

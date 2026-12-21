@@ -212,23 +212,6 @@ fn run_tui() -> io::Result<()> {
             }
         }
 
-        // 外接 Vim：暂停 TUI → 跑 vim → 恢复 → 回填
-        if let Some(path) = app.pending_editor.take() {
-            let vim = editor::find_vim().unwrap_or_else(|| PathBuf::from("vim"));
-            disable_raw_mode()?;
-            execute!(io::stdout(), LeaveAlternateScreen, Show)?;
-            let mut cmd = std::process::Command::new(&vim);
-            cmd.arg(&path);
-            if let Some(rt) = editor_runtime() {
-                cmd.env("VIMRUNTIME", rt);
-            }
-            let _ = cmd.status();
-            enable_raw_mode()?;
-            execute!(io::stdout(), EnterAlternateScreen, Hide)?;
-            terminal.clear()?;
-            app.apply_external(&path);
-        }
-
         if app.should_quit {
             break;
         }

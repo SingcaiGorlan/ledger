@@ -24,7 +24,7 @@ fn overview(f: &mut Frame, area: Rect, app: &App) {
         .border_style(theme::border())
         .title(Span::styled(
             format!(" {} ", TABS[0]),
-            Style::default().fg(theme::BLUE),
+            theme::panel_title(),
         ))
         .style(theme::base());
     let inner = block.inner(area);

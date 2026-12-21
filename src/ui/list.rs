@@ -22,7 +22,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
                     format!(" / 过滤「{}」", app.filter)
                 }
             ),
-            Style::default().fg(theme::BLUE),
+            theme::panel_title(),
         ))
         .style(theme::base());
     let inner = block.inner(area);
@@ -97,6 +97,7 @@ fn row<'a>(
         if selected { "▶ " } else { "  " }.to_string(),
         base,
     ));
+    let pad_row = selected || in_visual;
 
     match app.tab {
         1 => {
@@ -170,6 +171,12 @@ fn row<'a>(
                 format!(" {}", pad_trunc(&r.state, 7)),
                 stl(&r.state),
             ));
+        }
+    }
+    if pad_row {
+        let used: usize = spans.iter().map(|s| crate::ui::dwidth(&s.content)).sum();
+        if used < w {
+            spans.push(Span::styled(" ".repeat(w - used), base));
         }
     }
     Line::from(spans)

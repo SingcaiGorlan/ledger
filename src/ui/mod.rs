@@ -6,6 +6,7 @@ pub mod list;
 pub mod popup;
 pub mod preview;
 pub mod theme;
+pub mod vimview;
 
 use crate::app::App;
 use ratatui::layout::{Constraint, Layout};
@@ -14,6 +15,11 @@ use unicode_width::UnicodeWidthStr;
 
 pub fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
+    if let Some(ed) = &app.editor {
+        f.render_widget(ratatui::widgets::Block::new().style(theme::base()), area);
+        vimview::render(f, area, ed);
+        return;
+    }
     f.render_widget(
         ratatui::widgets::Block::new().style(theme::base()),
         area,
